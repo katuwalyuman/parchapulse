@@ -1,0 +1,162 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile without client-writable privilege fields.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "preferredLanguage": { "type": "string", "enum": ["en", "ne"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "displayName", "email", "preferredLanguage", "createdAt", "updatedAt"]
+    },
+    "Prescription": {
+      "title": "Prescription",
+      "description": "Patient-private structured prescription record with local image reference only (zero image bytes).",
+      "type": "object",
+      "properties": {
+        "patientUid": { "type": "string" },
+        "doctorName": { "type": "string" },
+        "prescriptionDate": { "type": "string" },
+        "localImageName": { "type": "string" },
+        "rawNotes": { "type": "string" },
+        "medicines": { "type": "array" },
+        "confirmedByUser": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patientUid", "doctorName", "prescriptionDate", "medicines", "confirmedByUser", "createdAt", "updatedAt"]
+    },
+    "MedicationSchedule": {
+      "title": "MedicationSchedule",
+      "description": "Patient-private medication schedule with explicitly user-chosen timing slots.",
+      "type": "object",
+      "properties": {
+        "patientUid": { "type": "string" },
+        "prescriptionId": { "type": "string" },
+        "medicineName": { "type": "string" },
+        "activeIngredient": { "type": "string" },
+        "dosage": { "type": "string" },
+        "timeSlots": { "type": "array" },
+        "instructions": { "type": "string" },
+        "activeStatus": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patientUid", "prescriptionId", "medicineName", "activeIngredient", "dosage", "timeSlots", "instructions", "activeStatus", "createdAt", "updatedAt"]
+    },
+    "Hospital": {
+      "title": "Hospital",
+      "description": "Hospital partner directory entry; created strictly as PENDING and approved by allowlisted admin.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "name": { "type": "string" },
+        "licenseNumber": { "type": "string" },
+        "city": { "type": "string" },
+        "address": { "type": "string" },
+        "phone": { "type": "string" },
+        "emergencyPhone": { "type": "string" },
+        "departments": { "type": "array" },
+        "hours": { "type": "string" },
+        "description": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "docReference": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "VERIFIED", "REJECTED", "SUSPENDED"] },
+        "demoData": { "type": "boolean" },
+        "reviewNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "name", "licenseNumber", "city", "address", "phone", "emergencyPhone", "departments", "hours", "description", "status", "demoData", "createdAt", "updatedAt"]
+    },
+    "AmbulanceProvider": {
+      "title": "AmbulanceProvider",
+      "description": "Ambulance provider onboarding application; created strictly as PENDING.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "serviceName": { "type": "string" },
+        "licenseNumber": { "type": "string" },
+        "contactPhone": { "type": "string" },
+        "serviceArea": { "type": "string" },
+        "vehicleCount": { "type": "integer" },
+        "docReference": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "VERIFIED", "REJECTED", "SUSPENDED"] },
+        "demoData": { "type": "boolean" },
+        "reviewNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "serviceName", "licenseNumber", "contactPhone", "serviceArea", "vehicleCount", "status", "demoData", "createdAt", "updatedAt"]
+    },
+    "Ambulance": {
+      "title": "Ambulance",
+      "description": "Registered ambulance vehicle linked to an ambulance provider.",
+      "type": "object",
+      "properties": {
+        "providerId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "vehicleReg": { "type": "string" },
+        "ambulanceType": { "type": "string", "enum": ["BASIC", "ADVANCED", "NEONATAL"] },
+        "driverName": { "type": "string" },
+        "driverPhone": { "type": "string" },
+        "availability": { "type": "string", "enum": ["AVAILABLE", "BUSY", "OFFLINE"] },
+        "providerVerified": { "type": "boolean" },
+        "demoData": { "type": "boolean" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "lastLocationUpdatedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["providerId", "ownerUid", "vehicleReg", "ambulanceType", "driverName", "driverPhone", "availability", "providerVerified", "demoData", "createdAt", "updatedAt"]
+    },
+    "EmergencyRequest": {
+      "title": "EmergencyRequest",
+      "description": "Simulated MVP dispatch request requiring explicit acceptance; real dispatch requires a future trusted backend.",
+      "type": "object",
+      "properties": {
+        "patientUid": { "type": "string" },
+        "ambulanceId": { "type": "string" },
+        "providerOwnerUid": { "type": "string" },
+        "note": { "type": "string" },
+        "status": { "type": "string", "enum": ["REQUESTED", "ACCEPTED", "REJECTED", "CANCELLED", "COMPLETED"] },
+        "simulatedDispatch": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patientUid", "ambulanceId", "providerOwnerUid", "note", "status", "simulatedDispatch", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "In-app live alert while connected (not background push notification).",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "category": { "type": "string", "enum": ["VERIFICATION", "SAFETY", "EMERGENCY_SIM", "SYSTEM"] },
+        "readStatus": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "title", "body", "category", "readStatus", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": { "schema": "UserProfile", "description": "Server-managed Super Admin allowlist; zero client writes." },
+    "/users/{userId}": { "schema": "UserProfile", "description": "User profiles without client-writable role fields." },
+    "/prescriptions/{prescriptionId}": { "schema": "Prescription", "description": "Patient-private structured prescriptions." },
+    "/medicationSchedules/{scheduleId}": { "schema": "MedicationSchedule", "description": "Patient-private user-confirmed medication schedules." },
+    "/hospitals/{hospitalId}": { "schema": "Hospital", "description": "Verified partner directory and pending hospital applications." },
+    "/ambulanceProviders/{providerId}": { "schema": "AmbulanceProvider", "description": "Ambulance provider onboarding applications." },
+    "/ambulances/{ambulanceId}": { "schema": "Ambulance", "description": "Ambulance units linked to verified/pending providers." },
+    "/emergencyRequests/{requestId}": { "schema": "EmergencyRequest", "description": "MVP simulated dispatch requests." },
+    "/notifications/{notificationId}": { "schema": "NotificationItem", "description": "In-app real-time notifications." }
+  }
+}

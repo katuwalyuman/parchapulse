@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and newer. Only the language choice is copied; backup_rules.xml says why. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="datastore/parchapulse_settings.preferences_pb" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="datastore/parchapulse_settings.preferences_pb" />
+    </device-transfer>
+</data-extraction-rules>

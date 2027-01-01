@@ -1,0 +1,92 @@
+{
+  "project_info": {
+    "project_number": "666131011832",
+    "project_id": "gen-lang-client-0684933247",
+    "storage_bucket": "gen-lang-client-0684933247.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:666131011832:android:e85adef5c145e52a9d430d",
+        "android_client_info": {
+          "package_name": "com.aistudio.parchapulse.kmpzqt"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "666131011832-dbkbbj8ho35puqefpo3ajlc3fb68bm61.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.parchapulse.kmpzqt",
+            "certificate_hash": "405c38e4a08a0c309fdb53e207b65bc4214db08e"
+          }
+        },
+        {
+          "client_id": "666131011832-vmdr4eb6nbtu9ggf845pte2brnsvqa2e.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.parchapulse.kmpzqt",
+            "certificate_hash": "ae4567338523159c08378a2e5cf57fd7cfb0328a"
+          }
+        },
+        {
+          "client_id": "666131011832-a5dj4dhlvlp6b7qu7uk8ktimqtclq2go.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBCqWptPxgxjl8SPB2LPBC4enO_P2PPqFQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "666131011832-a5dj4dhlvlp6b7qu7uk8ktimqtclq2go.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:666131011832:android:de568f84bc58cbc19d430d",
+        "android_client_info": {
+          "package_name": "com.aistudio.potholex.kvrzpt"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "666131011832-gbk307mvb4pu84t346u3ud75qh9qjok4.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.potholex.kvrzpt",
+            "certificate_hash": "2a77c23c2c4bc0286443615701b2ce94b93f5266"
+          }
+        },
+        {
+          "client_id": "666131011832-a5dj4dhlvlp6b7qu7uk8ktimqtclq2go.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBCqWptPxgxjl8SPB2LPBC4enO_P2PPqFQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "666131011832-a5dj4dhlvlp6b7qu7uk8ktimqtclq2go.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

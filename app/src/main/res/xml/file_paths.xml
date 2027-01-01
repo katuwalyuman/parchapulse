@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the photo being taken is shared, with the camera app. Saved slip photos are never shared. -->
+<paths>
+    <cache-path
+        name="camera_captures"
+        path="camera_captures/" />
+</paths>

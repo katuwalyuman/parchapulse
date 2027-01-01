@@ -1,0 +1,6 @@
+{
+  "name": "ParchaPulse",
+  "description": "Reads paper prescriptions with a model running on your own computer, keeps confirmed medicines together, flags repeated ingredients, and dials 102 without signing in.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

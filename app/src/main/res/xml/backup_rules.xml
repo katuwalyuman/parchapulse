@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Android 11 and older. Only the language choice goes into a phone backup. Photos, sign-up details,
+    the phone's copy of the saved slips (databases/) and the sign-in (shared_prefs/) stay out, and so
+    does any file added later. Signing in on a new phone brings the saved slips back from the account.
+-->
+<full-backup-content>
+    <include domain="file" path="datastore/parchapulse_settings.preferences_pb" />
+</full-backup-content>
