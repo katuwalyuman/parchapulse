@@ -44,6 +44,13 @@ import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 
+private fun completion(content: String, finishReason: String = "stop"): String = JSONObject().put(
+    "choices",
+    JSONArray().put(
+        JSONObject().put("finish_reason", finishReason).put("message", JSONObject().put("content", content)),
+    ),
+).toString()
+
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LocalPrescriptionScannerTest {
@@ -80,6 +87,41 @@ class LocalPrescriptionScannerTest {
         val result = parse("Cetamol 500mg", medicine("Paracetamol", "500mg"))
         assertEquals("HIGH", result.medicines.single().uncertainty)
         assertEquals("Check the name \"Paracetamol\".", result.rawNotes)
+    }
+
+    @Test
+    fun `an ingredient that belongs to another medicine is not shown`() {
+        // name, ingredient the model claims, ingredient to show, use to show
+        val cases = listOf(
+            // The model really did this: an antibiotic for a misspelled thyroid medicine.
+            listOf("Levothroxine", "Levofloxacin", "", ""),
+            listOf("Levothyroxine", "Levofloxacin", "Levothyroxine", "Levothyroxine"),
+            listOf("Cetamol", "Cetamol", "Paracetamol", "Paracetamol"),
+            listOf("Flexon 400", "Diclofenac", "Ibuprofen + Paracetamol", "Ibuprofen + Paracetamol"),
+            listOf("Cetirizine 10mg", "Cetirizine", "Cetirizine", "Cetirizine"),
+            listOf("Unlistedbrand", "Amlodipine", "", ""),
+        )
+        for ((name, claimed, ingredient, use) in cases) {
+            val result = parse("Rx 1. Tab. $name", medicine(name, ingredient = claimed))
+            val medicine = result.medicines.single()
+            assertEquals(name, ingredient, medicine.activeIngredient)
+            assertEquals(name, use, MedicineGuide.usesOf(medicine).joinToString(" + ") { it.ingredient })
+            val isMismatch = claimed !in listOf(name, ingredient)
+            assertEquals(name, if (isMismatch) "Check the ingredient of \"$name\"." else "", result.rawNotes)
+            assertEquals(name, if (isMismatch) "HIGH" else "MEDIUM", medicine.uncertainty)
+        }
+    }
+
+    @Test
+    fun `an ingredient written on the slip is kept unless it is the next medicine`() {
+        val written = parse("Unlistedbrand (Amlodipine) 5mg", medicine("Unlistedbrand", ingredient = "Amlodipine"))
+        assertEquals("Amlodipine", written.medicines.single().activeIngredient)
+
+        val next = parse(
+            "1. Levothroxine 50mcg 2. Levofloxacin 500mg",
+            medicine("Levothroxine", ingredient = "Levofloxacin"), medicine("Levofloxacin", ingredient = "Levofloxacin"),
+        )
+        assertEquals(listOf("", "Levofloxacin"), next.medicines.map { it.activeIngredient })
     }
 
     @Test
@@ -221,6 +263,31 @@ class LocalPrescriptionScannerTest {
     }
 
     @Test
+    fun `a slip is never read upside down`() {
+        val answer = completion(output("Amoxicillin 500mg 1-0-1 5 days", amoxicillin))
+        FakeServer(200, answer, pages = listOf("upside down", "upright")).use { server ->
+            assertEquals(180, scan(server.url, writtenPage()).getOrThrow().turnedDegrees)
+            assertEquals(1, server.scans.size)
+        }
+        // When no view looks upright, the photo is read the way it was taken.
+        FakeServer(200, answer, pages = listOf("upside down")).use { server ->
+            assertEquals(0, scan(server.url, writtenPage()).getOrThrow().turnedDegrees)
+            assertEquals(listOf(900 to 1000), server.scans.map(::sentSize))
+        }
+    }
+
+    @Test
+    fun `a copy that repeats itself is not trusted`() {
+        val repeating = completion(output("Amoxicillin 500mg ".repeat(83), amoxicillin))
+        val good = completion(output("Amoxicillin 500mg 1-0-1 5 days", amoxicillin))
+        FakeServer(200, good, firstBodies = listOf(repeating)).use { server ->
+            val found = scan(server.url, writtenPage()).getOrThrow()
+            assertEquals(2, server.scans.size)
+            assertEquals("1-0-1", found.medicines.single().frequency)
+        }
+    }
+
+    @Test
     fun `a pack photographed as a slip is still read as a pack`() {
         FakeServer(200, completion(flexon), firstBodies = listOf(completion(output("", medicine("Flexon"))))).use { server ->
             val found = scan(server.url, writtenPage()).getOrThrow()
@@ -323,6 +390,8 @@ class LocalPrescriptionScannerTest {
             val found = scan(url!!, BitmapFactory.decodeFile("$folder/slip-$degrees.png")).getOrThrow()
             println("LIVE SLIP $degrees: turned ${found.turnedDegrees}, ${found.medicines}")
             assertTrue("slip-$degrees", found.medicines.any { it.name.isNotEmpty() })
+            // Read upside down, this slip gives wrong days that look right.
+            if (degrees == 180) assertSampleSlip(found)
         }
         val pack = scan(url!!, BitmapFactory.decodeFile("$folder/flexon-90.png"), kind = PhotoKind.SLIP).getOrThrow()
         println("LIVE PACK AS SLIP: $pack")
@@ -339,6 +408,10 @@ class LocalPrescriptionScannerTest {
         val bytes = File(image!!).readBytes()
         val result = scan(url!!, BitmapFactory.decodeByteArray(bytes, 0, bytes.size)).getOrThrow()
         println("LIVE RESULT: $result")
+        assertSampleSlip(result)
+    }
+
+    private fun assertSampleSlip(result: CandidateExtraction) {
         assertEquals(listOf("Cetamol", "Amoxicillin", "Pantoprazole"), result.medicines.map { it.name })
         // A value may be blank for the user to fill in, but must never differ from the slip.
         val written = listOf(listOf("500mg", "1-0-1", "5 days"), listOf("250mg", "TDS", "7 days"), listOf("40mg", "OD", "10 days"))
@@ -427,15 +500,10 @@ class LocalPrescriptionScannerTest {
         frequency: String = "",
         duration: String = "",
         uncertainty: String = "LOW",
-    ) = JSONObject().put("name", name).put("activeIngredient", "").put("dosage", dosage)
+        ingredient: String = "",
+    ) = JSONObject().put("name", name).put("activeIngredient", ingredient).put("dosage", dosage)
         .put("frequency", frequency).put("duration", duration).put("instructions", "").put("uncertainty", uncertainty)
 
-    private fun completion(content: String, finishReason: String = "stop"): String = JSONObject().put(
-        "choices",
-        JSONArray().put(
-            JSONObject().put("finish_reason", finishReason).put("message", JSONObject().put("content", content)),
-        ),
-    ).toString()
 
     private fun page(): Bitmap =
         Bitmap.createBitmap(900, 1000, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(250, 248, 240)) }
@@ -447,7 +515,8 @@ class LocalPrescriptionScannerTest {
 
     /**
      * Answers on localhost, hanging up on the first [dropFirst] requests or on every scan. The first scans get
-     * [firstBodies], one each, and the rest get [body].
+     * [firstBodies], one each, and the rest get [body]. The question if a page is upright is not a scan here; it
+     * gets [pages] in turn, and then the last of them again.
      */
     private class FakeServer(
         private val status: Int,
@@ -455,7 +524,9 @@ class LocalPrescriptionScannerTest {
         private val dropFirst: Int = 0,
         private val dropScans: Boolean = false,
         private val firstBodies: List<String> = emptyList(),
+        private val pages: List<String> = listOf("upright"),
     ) : AutoCloseable {
+        private var pagesAsked = 0
         private val socket = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
         val scans = CopyOnWriteArrayList<String>()
         val url = "http://127.0.0.1:${socket.localPort}"
@@ -486,9 +557,15 @@ class LocalPrescriptionScannerTest {
                     if (count < 0) break
                     read += count
                 }
-                if (isScan) scans += bytes.toString(Charsets.UTF_8)
+                val request = bytes.toString(Charsets.UTF_8)
+                val asksPage = status == 200 && request.contains("upside down")
+                if (isScan && !asksPage) scans += request
                 if (index < dropFirst || (dropScans && isScan)) return
-                val answer = (if (isScan) firstBodies.getOrNull(scans.size - 1) ?: body else body).toByteArray()
+                val answer = when {
+                    asksPage -> completion(JSONObject().put("page", pages.getOrElse(pagesAsked++) { pages.last() }).toString())
+                    isScan -> firstBodies.getOrNull(scans.size - 1) ?: body
+                    else -> body
+                }.toByteArray()
                 client.getOutputStream().apply {
                     write("HTTP/1.1 $status X\r\nContent-Length: ${answer.size}\r\nConnection: close\r\n\r\n".toByteArray())
                     write(answer)

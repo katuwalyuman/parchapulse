@@ -29,6 +29,12 @@ private const val MAX_ATTEMPTS = 3
 /** Clockwise turns to try. Phones held sideways are far more common than upside-down photos. */
 private val TURNS = listOf(0, 90, 270, 180)
 
+/** For slips. The model mostly calls a sideways page "upside down" too, so the opposite turn comes second. */
+private val SLIP_TURNS = listOf(0, 180, 90, 270)
+
+/** The copy of a slip may have 1,500 characters. One this close to that is the model repeating itself. */
+private const val REPEATING_LENGTH = 1_400
+
 private const val SYSTEM_PROMPT =
     "You are a careful medical prescription transcription assistant. " +
         "Extract ONLY candidate readable text from the provided image. " +
@@ -36,9 +42,15 @@ private const val SYSTEM_PROMPT =
         "or infer morning/afternoon/evening/night timing from ambiguous instructions. " +
         "If text is illegible or uncertain, leave the field empty or mark uncertainty as HIGH."
 
+// Without the last two sentences the model often left rawNotes empty on printed slips. The check in
+// parseModelOutput then hid doses and days that were right.
 private const val USER_PROMPT =
     "Transcribe candidate fields from this prescription image into the required JSON schema. " +
-        "Do not guess unreadable text; mark handwritten or unclear items MEDIUM or HIGH uncertainty."
+        "Do not guess unreadable text; mark handwritten or unclear items MEDIUM or HIGH uncertainty. " +
+        "First copy every line of the page, word for word, into rawNotes. " +
+        "rawNotes must never be empty when the page has writing."
+
+private const val UPRIGHT_PROMPT = "Is the writing on this page upright, upside down or sideways?"
 
 private const val PACK_SYSTEM_PROMPT =
     "You copy the text printed on medicine packs. Copy only words that are printed on the pack in the photo. " +
@@ -71,6 +83,9 @@ class ScanException(val reason: ScanFailure, message: String, cause: Throwable? 
  *  - The model often rewords timing wrongly ("1-0-1" becomes "Once daily") and rates it LOW. So a
  *    dose, frequency, duration or instruction that is not in its own transcription is left blank
  *    for the user to copy from the slip, and its LOW rating is shown as MEDIUM.
+ *  - The model can also claim the wrong active ingredient, so that is checked against the medicine's name.
+ *  - From an upside-down page the model copies doses and days that look right but are not, and its own copy
+ *    agrees with them. So it is first asked if a slip is upright, and the other views are not read.
  *  - The same goes for a pack: only what the model also copied from the pack is kept. What a
  *    medicine is for comes from [MedicineGuide], never from the model.
  */
@@ -112,11 +127,14 @@ class LocalPrescriptionScanner(
     private suspend fun readTurning(bitmap: Bitmap, kind: PhotoKind, onTurn: (Int) -> Unit): CandidateExtraction {
         var best: CandidateExtraction? = null
         var failure: ScanException? = null
-        TURNS.forEachIndexed { turn, degrees ->
+        val turns = if (kind == PhotoKind.SLIP) SLIP_TURNS else TURNS
+        turns.forEachIndexed { turn, degrees ->
             currentCoroutineContext().ensureActive()
             if (turn > 0) onTurn(turn)
             try {
-                val reading = readOnce(pngOf(bitmap, degrees), kind).copy(turnedDegrees = degrees)
+                val png = pngOf(bitmap, degrees)
+                if (kind == PhotoKind.SLIP && !isUpright(png)) return@forEachIndexed
+                val reading = readOnce(png, kind).copy(turnedDegrees = degrees)
                 if (reading.confirmedNames * 2 >= reading.medicines.size) return reading
                 if (reading.confirmedNames > (best?.confirmedNames ?: -1)) best = reading
             } catch (e: IOException) {
@@ -126,7 +144,15 @@ class LocalPrescriptionScanner(
                 failure = failure ?: e
             }
         }
-        return best ?: throw checkNotNull(failure)
+        best?.let { return it }
+        failure?.let { throw it }
+        // No view looked upright, so trust the way the photo was taken.
+        return readOnce(pngOf(bitmap, 0), kind)
+    }
+
+    private suspend fun isUpright(png: String): Boolean {
+        val json = requestWithReconnect(buildRequest(png, SYSTEM_PROMPT, UPRIGHT_PROMPT, UPRIGHT_SCHEMA))
+        return parsed { JSONObject(json).optString("page") == "upright" }
     }
 
     private suspend fun readOnce(png: String, kind: PhotoKind): CandidateExtraction {
@@ -154,7 +180,7 @@ class LocalPrescriptionScanner(
         return parsed { parseModelOutput(json) }
     }
 
-    private fun parsed(parse: () -> CandidateExtraction): CandidateExtraction = try {
+    private fun <T> parsed(parse: () -> T): T = try {
         parse()
     } catch (_: JSONException) {
         // The exception text can quote prescription content, so it is not logged.
@@ -162,9 +188,16 @@ class LocalPrescriptionScanner(
         throw ScanException(ScanFailure.UNRELIABLE, "The model's answer could not be read. Retake the photo or enter the fields manually.")
     }
 
+    private suspend fun requestWithReconnect(png: String, kind: PhotoKind): String = requestWithReconnect(
+        when (kind) {
+            PhotoKind.SLIP -> buildRequest(png, SYSTEM_PROMPT, USER_PROMPT, OUTPUT_SCHEMA)
+            PhotoKind.PACK -> buildRequest(png, PACK_SYSTEM_PROMPT, PACK_USER_PROMPT, PACK_SCHEMA)
+        },
+    )
+
     /** USB links drop for a few seconds at a time, so wait for the laptop and ask again. */
-    private suspend fun requestWithReconnect(png: String, kind: PhotoKind): String {
-        val body = buildRequest(png, kind).toString().toByteArray(Charsets.UTF_8)
+    private suspend fun requestWithReconnect(request: JSONObject): String {
+        val body = request.toString().toByteArray(Charsets.UTF_8)
         repeat(MAX_ATTEMPTS - 1) {
             try {
                 return requestModel(body)
@@ -253,16 +286,15 @@ class LocalPrescriptionScanner(
         return Base64.encodeToString(png, Base64.NO_WRAP)
     }
 
-    private fun buildRequest(png: String, kind: PhotoKind): JSONObject {
-        val isPack = kind == PhotoKind.PACK
+    private fun buildRequest(png: String, systemPrompt: String, userPrompt: String, schema: String): JSONObject {
         val userContent = JSONArray()
             .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/png;base64,$png")))
-            .put(JSONObject().put("type", "text").put("text", if (isPack) PACK_USER_PROMPT else USER_PROMPT))
+            .put(JSONObject().put("type", "text").put("text", userPrompt))
         return JSONObject()
             .put(
                 "messages",
                 JSONArray()
-                    .put(JSONObject().put("role", "system").put("content", if (isPack) PACK_SYSTEM_PROMPT else SYSTEM_PROMPT))
+                    .put(JSONObject().put("role", "system").put("content", systemPrompt))
                     .put(JSONObject().put("role", "user").put("content", userContent)),
             )
             .put("temperature", 0)
@@ -272,7 +304,7 @@ class LocalPrescriptionScanner(
                 "response_format",
                 JSONObject()
                     .put("type", "json_schema")
-                    .put("json_schema", JSONObject().put("name", "rx").put("schema", JSONObject(if (isPack) PACK_SCHEMA else OUTPUT_SCHEMA))),
+                    .put("json_schema", JSONObject().put("name", "rx").put("schema", JSONObject(schema))),
             )
     }
 
@@ -297,6 +329,10 @@ class LocalPrescriptionScanner(
                    "duration":{"type":"string","maxLength":80},
                    "instructions":{"type":"string","maxLength":200},
                    "uncertainty":{"type":"string","enum":["LOW","MEDIUM","HIGH"]}}}}}}"""
+
+        private const val UPRIGHT_SCHEMA = """
+            {"type":"object","additionalProperties":false,"required":["page"],
+             "properties":{"page":{"type":"string","enum":["upright","upside down","sideways"]}}}"""
 
         // The length limits stop the model when a strip repeats the same words over and over.
         private const val PACK_SCHEMA = """
@@ -391,14 +427,20 @@ class LocalPrescriptionScanner(
             val doctorName = root.optString("doctorName").trim()
             val prescriptionDate = root.optString("prescriptionDate").trim()
             val transcript = root.optString("rawNotes").trim()
-            val items = root.optJSONArray("medicines") ?: JSONArray()
+            val array = root.optJSONArray("medicines") ?: JSONArray()
+            val items = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+            val names = items.map { it.optString("name").trim() }
 
             val notes = mutableListOf<String>()
             var confirmedNames = 0
-            val medicines = (0 until items.length()).mapNotNull { items.optJSONObject(it) }.mapNotNull { item ->
-                val name = item.optString("name").trim()
-                val activeIngredient = item.optString("activeIngredient").trim()
-                if (name.isEmpty() && activeIngredient.isEmpty()) return@mapNotNull null
+            val medicines = items.mapIndexedNotNull { index, item ->
+                val name = names[index]
+                val claimed = item.optString("activeIngredient").trim()
+                if (name.isEmpty() && claimed.isEmpty()) return@mapIndexedNotNull null
+                val activeIngredient = ingredientFor(name, claimed, transcript, names.filterIndexed { i, _ -> i != index })
+                // The name and the ingredient name two different medicines, so one of them was misread.
+                val ingredientDropped = claimed.isNotEmpty() && !isWrittenIn(claimed, name) &&
+                    medicineWords(claimed) != medicineWords(activeIngredient)
 
                 val leftBlank = mutableListOf<String>()
                 fun written(key: String, label: String): String {
@@ -415,6 +457,7 @@ class LocalPrescriptionScanner(
                 val label = name.ifEmpty { activeIngredient }
                 val nameConfirmed = name.isNotEmpty() && isWrittenIn(name, transcript)
                 if (nameConfirmed) confirmedNames++ else notes += "Check the name \"$label\"."
+                if (ingredientDropped) notes += "Check the ingredient of \"$label\"."
                 if (leftBlank.isNotEmpty()) notes += "$label: copy ${leftBlank.joinToString()} from the slip."
 
                 val modelSaysHigh = item.optString("uncertainty").equals("HIGH", ignoreCase = true)
@@ -425,7 +468,7 @@ class LocalPrescriptionScanner(
                     frequency = frequency,
                     duration = duration,
                     instructions = instructions,
-                    uncertainty = if (modelSaysHigh || !nameConfirmed || leftBlank.isNotEmpty()) "HIGH" else "MEDIUM",
+                    uncertainty = if (modelSaysHigh || !nameConfirmed || ingredientDropped || leftBlank.isNotEmpty()) "HIGH" else "MEDIUM",
                 )
             }
 
@@ -442,8 +485,26 @@ class LocalPrescriptionScanner(
                 // details, so it is used for the checks above and left out of the draft.
                 rawNotes = notes.joinToString(" "),
                 medicines = medicines.ifEmpty { listOf(PrescriptionMedicine(uncertainty = "HIGH")) },
-                confirmedNames = confirmedNames,
+                confirmedNames = if (transcript.length < REPEATING_LENGTH) confirmedNames else 0,
             )
+        }
+
+        /**
+         * The active ingredient to show for a medicine on a slip. The model can claim another medicine's
+         * ingredient (Levofloxacin for Levothyroxine), and the app picks the use to show by it. So the
+         * name decides when the guide knows it. Otherwise the ingredient must be written on the slip,
+         * and not as the name of one of the [otherNames]. Anything else is left blank.
+         */
+        private fun ingredientFor(name: String, claimed: String, transcript: String, otherNames: List<String>): String {
+            val fromBrand = MedicineGuide.ingredientsOfBrand(name)
+            return when {
+                name.isEmpty() -> claimed
+                fromBrand.isNotEmpty() -> fromBrand
+                isWrittenIn(claimed, name) -> claimed
+                else -> MedicineGuide.usesIn(name).joinToString(" + ") { it.ingredient }.ifEmpty {
+                    claimed.takeIf { isWrittenIn(it, transcript) && otherNames.none { other -> isWrittenIn(it, other) } }.orEmpty()
+                }
+            }
         }
 
         /** True when [value] appears in [transcript] as whole words, ignoring case and spacing. */
